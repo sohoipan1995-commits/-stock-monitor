@@ -9,11 +9,11 @@ HK = ["0700.HK","0005.HK","0939.HK","1398.HK","3988.HK",
       "0388.HK","0066.HK","0003.HK","0002.HK","0016.HK",
       "0883.HK","2318.HK","1299.HK","0001.HK","9988.HK",
       "0175.HK","0027.HK","2628.HK","0011.HK","0688.HK"]
-US = ["AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AVBO",
+US = ["AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AVGO",
       "ORCL","ASML","UBER","NEE","LITE","CLX","JPM","BAC",
       "SPY","QQQ","SOXL","AMD"]
-MACRO = {"VIX":"^VIX","SPX":"^GSPC","HSI":"^HSI",
-         "DXY":"DX-Y.NYB","US10Y":"^TNX"}
+MACRO = {"VIX":"^VIX","SPX":"^GSPC","HSI":"^HSI","NDX":"^NDX",
+         "DXY":"DX-Y.NYB","US10Y":"^TNX","SKEW":"^SKEW"}
 
 def calc_rsi(s, p=14):
     d = s.diff()
