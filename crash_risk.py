@@ -70,7 +70,7 @@ def _forward_max_drawdown(close: pd.Series, horizon: int = 20) -> pd.Series:
             continue
         future_min = np.nanmin(vals[i + 1 : i + 1 + horizon])
         if not np.isnan(future_min):
-            dd[i] = (future_min / base - 1.0) * 100.0
+            dd[i] = min(0.0, (future_min / base - 1.0) * 100.0)
     return pd.Series(dd, index=close.index)
 
 

@@ -225,14 +225,14 @@ def update_prediction_ledger(
             if len(after_spx) >= 20 and not base_spx.empty:
                 b_val = float(base_spx.iloc[-1])
                 min_20 = float(after_spx.iloc[:20].min())
-                rec["actual_spx_20d_dd"] = round((min_20 / b_val - 1.0) * 100.0, 2)
+                rec["actual_spx_20d_dd"] = round(min(0.0, (min_20 / b_val - 1.0) * 100.0), 2)
         if rec.get("actual_hsi_20d_dd") is None and not hsi_s.empty:
             after_hsi = hsi_s[hsi_s.index > ts]
             base_hsi = hsi_s[hsi_s.index <= ts]
             if len(after_hsi) >= 20 and not base_hsi.empty:
                 b_val = float(base_hsi.iloc[-1])
                 min_20 = float(after_hsi.iloc[:20].min())
-                rec["actual_hsi_20d_dd"] = round((min_20 / b_val - 1.0) * 100.0, 2)
+                rec["actual_hsi_20d_dd"] = round(min(0.0, (min_20 / b_val - 1.0) * 100.0), 2)
 
     sorted_recs = [existing[k] for k in sorted(existing.keys())]
     with open(ledger_path, "w", encoding="utf-8") as f:

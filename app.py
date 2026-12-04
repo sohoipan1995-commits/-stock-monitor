@@ -1,3 +1,4 @@
+import importlib
 import json
 import math
 import os
@@ -14,23 +15,32 @@ import streamlit as st
 import yfinance as yf
 from plotly.subplots import make_subplots
 
-from backtest_v3 import evaluate_watchlist_walkforward, lookup_empirical_v3_winrate
-from crash_risk import (
-    build_factor_impact_rows,
-    build_learning_report,
-    build_macro_panel,
-    compute_historical_risk_series,
-    compute_risk_calibration_table,
-    forecast_drawdown_risk,
-)
-from scoring_v3 import (
-    DEFAULT_STOCK_NAMES,
-    atr as calc_atr_v3,
-    compute_v3_price_levels,
-    get_board_lot,
-    score_stock_v3,
-    weekly_rsi as calc_weekly_rsi_v3,
-)
+# 💡 核心修復：Streamlit Cloud 熱更新時不會自動重載 sys.modules 內的本地子模組，強制按依賴順序 reload 杜絕 ImportError
+import scoring_v3 as _scoring_v3_mod
+_scoring_v3_mod = importlib.reload(_scoring_v3_mod)
+
+import crash_risk as _crash_risk_mod
+_crash_risk_mod = importlib.reload(_crash_risk_mod)
+
+import backtest_v3 as _backtest_v3_mod
+_backtest_v3_mod = importlib.reload(_backtest_v3_mod)
+
+DEFAULT_STOCK_NAMES = _scoring_v3_mod.DEFAULT_STOCK_NAMES
+calc_atr_v3 = _scoring_v3_mod.atr
+compute_v3_price_levels = _scoring_v3_mod.compute_v3_price_levels
+get_board_lot = _scoring_v3_mod.get_board_lot
+score_stock_v3 = _scoring_v3_mod.score_stock_v3
+calc_weekly_rsi_v3 = _scoring_v3_mod.weekly_rsi
+
+build_factor_impact_rows = _crash_risk_mod.build_factor_impact_rows
+build_learning_report = _crash_risk_mod.build_learning_report
+build_macro_panel = _crash_risk_mod.build_macro_panel
+compute_historical_risk_series = _crash_risk_mod.compute_historical_risk_series
+compute_risk_calibration_table = _crash_risk_mod.compute_risk_calibration_table
+forecast_drawdown_risk = _crash_risk_mod.forecast_drawdown_risk
+
+evaluate_watchlist_walkforward = _backtest_v3_mod.evaluate_watchlist_walkforward
+lookup_empirical_v3_winrate = _backtest_v3_mod.lookup_empirical_v3_winrate
 
 warnings.filterwarnings("default", category=RuntimeWarning)
 
