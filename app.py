@@ -5,7 +5,7 @@ import threading
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -14,13 +14,23 @@ import streamlit as st
 import yfinance as yf
 from plotly.subplots import make_subplots
 
+from backtest_v3 import evaluate_watchlist_walkforward, lookup_empirical_v3_winrate
 from crash_risk import (
     build_factor_impact_rows,
+    build_learning_report,
     build_macro_panel,
     compute_historical_risk_series,
+    compute_risk_calibration_table,
     forecast_drawdown_risk,
 )
-from scoring_v3 import atr as calc_atr_v3, score_stock_v3
+from scoring_v3 import (
+    DEFAULT_STOCK_NAMES,
+    atr as calc_atr_v3,
+    compute_v3_price_levels,
+    get_board_lot,
+    score_stock_v3,
+    weekly_rsi as calc_weekly_rsi_v3,
+)
 
 warnings.filterwarnings("default", category=RuntimeWarning)
 
@@ -31,7 +41,7 @@ except ImportError:
     FUTU_AVAILABLE = False
 
 st.set_page_config(
-    page_title="📈 終極撈底與全景風控系統 V10.0 (大跌預警 + V3確認 + 智能倉位)",
+    page_title="📈 終極撈底與全景風控系統 V11.0 (自我學習校準 + 寬度雷達 + 智能倉位)",
     page_icon="🎯",
     layout="wide",
 )
@@ -40,7 +50,7 @@ st.set_page_config(
 C_RED, C_GREEN, C_ORANGE = "#f85149", "#3fb950", "#d29922"
 C_BLUE, C_PURPLE, C_GREY, C_BG = "#58a6ff", "#bc8cff", "#8b949e", "#0d1117"
 AUTO_REFRESH_SEC, OHLCV_TTL, INFO_TTL = 1800, 1800, 3600
-MAX_WORKERS_INFO = 4
+MAX_WORKERS_INFO = 8
 FUTU_LOCK = threading.RLock()
 YF_LOCK = threading.RLock()  # 💡 核心修復：防止 yfinance 多線程報價互相覆蓋的專屬鎖
 
@@ -76,11 +86,15 @@ MACRO_TICKERS = {
     "NDX": "^NDX",
     "DXY": "DX-Y.NYB",
     "US10Y": "^TNX",
+    "IRX": "^IRX",
     "USDJPY": "JPY=X",
     "VHSI": "^VHSI",
     "HYG": "HYG",
     "IEF": "IEF",
     "SKEW": "^SKEW",
+    "RSP": "RSP",
+    "SOXX": "SOXX",
+    "BTC": "BTC-USD",
 }
 
 # ==================== 2026-2027 核心宏觀事件與結算日曆 ====================
@@ -246,7 +260,7 @@ def fetch_batch_ohlcv(tickers_tuple, period="1y"):
         with YF_LOCK:
             raw = yf.download(
                 remaining, period=period, interval="1d",
-                group_by="ticker", auto_adjust=True, progress=False, threads=True,
+                group_by="ticker", auto_adjust=True, progress=False, threads=4, timeout=20,
             )
         if raw is not None and not raw.empty:
             if len(remaining) == 1:
@@ -268,13 +282,79 @@ def fetch_batch_ohlcv(tickers_tuple, period="1y"):
     return results
 
 
+@st.cache_data(ttl=600)
+def load_fundamentals_bundle():
+    if os.path.exists("data/fundamentals.json"):
+        try:
+            with open("data/fundamentals.json", "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"fundamentals": {}, "v3_calibration": {}}
+
+
+def load_prediction_ledger(path="data/prediction_log.jsonl"):
+    rows = []
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        rows.append(json.loads(line))
+        except Exception:
+            pass
+    return rows
+
+
 @st.cache_data(ttl=INFO_TTL)
 def get_full_stock_info(ticker):
-    result = {"ticker": ticker, "name": ticker, "pe": None, "pb": None, "roe": None}
+    hkt_today = datetime.now(timezone(timedelta(hours=8))).date()
+    bundle = load_fundamentals_bundle().get("fundamentals", {})
+    cached = bundle.get(ticker)
+
+    result = {
+        "ticker": ticker,
+        "name": DEFAULT_STOCK_NAMES.get(ticker, ticker),
+        "pe": None,
+        "pb": None,
+        "roe": None,
+        "board_lot": get_board_lot(ticker),
+        "earnings_date": None,
+        "days_to_earnings": None,
+    }
+
+    if cached:
+        result["name"] = cached.get("name") or result["name"]
+        result["pe"] = safe_float(cached.get("pe"))
+        result["board_lot"] = get_board_lot(ticker, cached.get("board_lot"))
+        ed_str = cached.get("earnings_date")
+        if ed_str:
+            try:
+                ed_dt = datetime.strptime(ed_str[:10], "%Y-%m-%d").date()
+                diff = (ed_dt - hkt_today).days
+                if -2 <= diff <= 180:
+                    result["earnings_date"] = ed_str[:10]
+                    result["days_to_earnings"] = int(diff)
+            except Exception:
+                pass
+        return result
+
+    # 若本地預計算快取未命中，使用無全域鎖之獨立實例併發查詢 (徹底解除單線程排隊卡頓)
     try:
-        with YF_LOCK:
-            info = yf.Ticker(ticker).info or {}
-        result["name"] = info.get("shortName") or info.get("longName") or ticker
+        t_obj = yf.Ticker(ticker)
+        cal = t_obj.calendar
+        if isinstance(cal, dict) and cal.get("Earnings Date"):
+            ed_list = cal["Earnings Date"]
+            ed = ed_list[0] if isinstance(ed_list, list) and ed_list else ed_list
+            if isinstance(ed, (date, datetime)):
+                ed_d = ed.date() if isinstance(ed, datetime) else ed
+                diff = (ed_d - hkt_today).days
+                if -2 <= diff <= 180:
+                    result["earnings_date"] = ed_d.isoformat()
+                    result["days_to_earnings"] = int(diff)
+        info = t_obj.info or {}
+        result["name"] = DEFAULT_STOCK_NAMES.get(ticker) or info.get("shortName") or info.get("longName") or ticker
         result["pe"] = safe_float(info.get("trailingPE") or info.get("forwardPE"))
         result["pb"] = safe_float(info.get("priceToBook"))
         result["roe"] = safe_float(info.get("returnOnEquity"))
@@ -410,8 +490,11 @@ def analyze_wave_cycles(df):
     if df is None or len(df) < 60:
         return None
     dates = pd.DatetimeIndex(df.index)
+    if dates.tz is not None:
+        dates = dates.tz_localize(None)
     highs, lows = np.asarray(extract_col(df, "high"), dtype=float), np.asarray(extract_col(df, "low"), dtype=float)
-    pivots, n, today = [], len(df), datetime.now()
+    pivots, n = [], len(df)
+    today = pd.Timestamp(datetime.now(timezone(timedelta(hours=8))).date())
     for i in range(5, n - 5):
         w_hi, w_lo = highs[i - 5: i + 6], lows[i - 5: i + 6]
         if len(w_hi) > 0 and highs[i] == np.nanmax(w_hi):
@@ -551,8 +634,8 @@ def _last_val(df):
 
 def calc_crash_risk_engine(macro_map):
     """
-    結合 10Y美債、VIX/VIX3M 期限結構、VVIX、SKEW、USD/JPY 套息拆倉、HYG/IEF 信用代理及 SPX/HSI 200天線，
-    計算實時與歷史每日美港股大跌風險評分 (0-100)、未來20日回調機率與深度預測、以及各因子影響力拆解。
+    結合 10Y美債、10Y-3M曲線斜率、RSP/SPX市場寬度、SOXX半導體領先度、VIX期限結構、HYG/IEF信用代理、USD/JPY套息拆倉與BTC流動性，
+    並透過 Rolling IC 自我學習引擎動態校準美港股大跌風險評分 (0-100)、未來20日回調機率與深度預測。
     """
     panel = build_macro_panel(macro_map)
     hist_df = compute_historical_risk_series(panel)
@@ -569,6 +652,11 @@ def calc_crash_risk_engine(macro_map):
     vvix = _hist_last("VVIX")
     us10y = _hist_last("US10Y")
     us10y_chg20 = _hist_last("US10Y_chg20")
+    yc_spread = _hist_last("YC_SPREAD")
+    yc_chg20 = _hist_last("YC_CHG20")
+    breadth_20d = _hist_last("BREADTH_20D")
+    soxx_rel20 = _hist_last("SOXX_REL20")
+    btc_20d = _hist_last("BTC_20D")
     usdjpy = _hist_last("USDJPY")
     usdjpy_chg10 = _hist_last("USDJPY_chg10")
     dxy = _hist_last("DXY")
@@ -590,6 +678,8 @@ def calc_crash_risk_engine(macro_map):
 
     us_score = int(round(_hist_last("us_score"))) if not np.isnan(_hist_last("us_score")) else 15
     hk_score = int(round(_hist_last("hk_score"))) if not np.isnan(_hist_last("hk_score")) else 15
+    us_learn_delta = _hist_last("us_learn_delta")
+    hk_learn_delta = _hist_last("hk_learn_delta")
 
     us_triggers = []
     if not np.isnan(us10y):
@@ -599,6 +689,12 @@ def calc_crash_risk_engine(macro_map):
             us_triggers.append(f"🟠 10Y美債處於高壓區 ({us10y:.2f}%)")
     if not np.isnan(us10y_chg20) and us10y_chg20 >= 0.25:
         us_triggers.append(f"🟠 10Y美債 20日急升 {us10y_chg20:+.2f}%")
+    if not np.isnan(yc_chg20) and yc_chg20 >= 0.30:
+        us_triggers.append(f"🔴 10Y-3M 殖利率曲線急速陡峭化 ({yc_chg20:+.2f}%)")
+    if not np.isnan(breadth_20d) and breadth_20d <= -2.0:
+        us_triggers.append(f"🔴 RSP/SPX 市場內部寬度撕裂 ({breadth_20d:+.2f}%)")
+    if not np.isnan(soxx_rel20) and soxx_rel20 <= -4.5:
+        us_triggers.append(f"🟠 SOXX 半導體領軍動能失速 ({soxx_rel20:+.2f}%)")
     if not np.isnan(vix):
         if vix >= 30:
             us_triggers.append(f"🔴 VIX 恐慌飆升 ({vix:.2f})")
@@ -610,6 +706,8 @@ def calc_crash_risk_engine(macro_map):
         us_triggers.append(f"🟠 VVIX 尾端波動升溫 ({vvix:.1f})")
     if not np.isnan(skew) and skew >= 150:
         us_triggers.append(f"🟠 CBOE SKEW 尾端對沖擁擠 ({skew:.1f})")
+    if not np.isnan(btc_20d) and btc_20d <= -15.0:
+        us_triggers.append(f"🟠 BTC 20D 急跌反映邊際流動性退潮 ({btc_20d:+.1f}%)")
     if not np.isnan(usdjpy) and usdjpy >= 160.0:
         us_triggers.append(f"🟠 USD/JPY 觸及 160 日央行干預警戒 ({usdjpy:.2f})")
     if not np.isnan(usdjpy_chg10) and usdjpy_chg10 <= -2.0:
@@ -660,17 +758,32 @@ def calc_crash_risk_engine(macro_map):
         horizon=20,
     )
     factor_rows = build_factor_impact_rows(hist_df)
+    learning_rows = build_learning_report(hist_df)
+    us_cal_df = compute_risk_calibration_table(
+        hist_df["us_score"] if "us_score" in hist_df else pd.Series(dtype=float),
+        hist_df["SPX"] if "SPX" in hist_df else None,
+    )
+    hk_cal_df = compute_risk_calibration_table(
+        hist_df["hk_score"] if "hk_score" in hist_df else pd.Series(dtype=float),
+        hist_df["HSI"] if "HSI" in hist_df else None,
+    )
 
     return {
         "vix": vix, "vix3m": vix3m, "vvix": vvix, "us10y": us10y,
+        "yc_spread": yc_spread, "breadth_20d": breadth_20d, "soxx_rel20": soxx_rel20,
         "usdjpy": usdjpy, "dxy": dxy, "vhsi": vhsi, "hsi_rv20": hsi_rv20,
         "skew": skew, "credit_20d": credit_20d,
         "us_score": us_score, "us_badge": _badge(us_score), "us_triggers": us_triggers, "us_regime": us_regime,
         "hk_score": hk_score, "hk_badge": _badge(hk_score), "hk_triggers": hk_triggers, "hk_regime": hk_regime,
+        "us_learn_delta": 0.0 if np.isnan(us_learn_delta) else us_learn_delta,
+        "hk_learn_delta": 0.0 if np.isnan(hk_learn_delta) else hk_learn_delta,
         "hist_df": hist_df,
         "us_forecast": us_forecast,
         "hk_forecast": hk_forecast,
         "factor_rows": factor_rows,
+        "learning_rows": learning_rows,
+        "us_cal_df": us_cal_df,
+        "hk_cal_df": hk_cal_df,
     }
 
 
@@ -694,7 +807,7 @@ def get_upcoming_events_df(days_ahead=95):
 
 
 # ==================== 決策與 V3+V9 雙核見底引擎 ====================
-def decision_engine(ticker, df, info, benchmark_df, market_code="US", regime="bull_pullback"):
+def decision_engine(ticker, df, info, benchmark_df, market_code="US", regime="bull_pullback", v3_cal_map=None):
     if df is None or len(df) < 60:
         return None
     close = extract_col(df, "close")
@@ -708,9 +821,8 @@ def decision_engine(ticker, df, info, benchmark_df, market_code="US", regime="bu
     obv_s, obv_ma = calc_obv(df)
     cmf = safe_float(calc_cmf(df).iloc[-1], 0)
 
-    # 修正為 W-FRI 週線採樣，消除週日不完整週線誤差
-    df_weekly = df.resample("W-FRI").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
-    w_rsi = safe_float(calc_rsi(df_weekly["close"]).iloc[-1], 50) if len(df_weekly) > 14 else 50
+    w_rsi_s = calc_weekly_rsi_v3(close)
+    w_rsi = safe_float(w_rsi_s.iloc[-1], 50) if len(w_rsi_s) > 0 else 50
 
     if benchmark_df is not None and len(benchmark_df) >= 60 and len(df) >= 60:
         bench_close = extract_col(benchmark_df, "close")
@@ -762,12 +874,32 @@ def decision_engine(ticker, df, info, benchmark_df, market_code="US", regime="bu
         bottom_prob -= 15
     bottom_prob = max(0, min(99, bottom_prob))
 
-    # V3 機構級確認評分引擎
+    days_to_earn = info.get("days_to_earnings")
+    if days_to_earn is not None:
+        try:
+            days_to_earn = int(days_to_earn)
+        except Exception:
+            days_to_earn = None
+
+    # V3 機構級確認評分引擎 (含財報前夕防跳空保護)
     bench_series = extract_col(benchmark_df, "close") if benchmark_df is not None else None
-    v3 = score_stock_v3(df, regime=regime, benchmark_close=bench_series, market=market_code)
+    v3 = score_stock_v3(
+        df, regime=regime, benchmark_close=bench_series,
+        market=market_code, days_to_earnings=days_to_earn,
+    )
 
     pe = safe_float(info.get("pe"))
     pe_str = f"{pe:.1f}" if pe > 0 else "N/A"
+    board_lot = get_board_lot(ticker, info.get("board_lot"))
+
+    if days_to_earn is not None and 0 <= days_to_earn <= 5:
+        earn_tag = f"💣 {days_to_earn}日後財報"
+    elif days_to_earn is not None and 6 <= days_to_earn <= 14:
+        earn_tag = f"📅 {days_to_earn}日後財報"
+    elif info.get("earnings_date"):
+        earn_tag = info["earnings_date"][5:]
+    else:
+        earn_tag = "—"
 
     flow_tags = []
     if obv_status == "流入":
@@ -785,17 +917,24 @@ def decision_engine(ticker, df, info, benchmark_df, market_code="US", regime="bu
     v3_trigger = v3.trigger_price if not pd.isna(v3.trigger_price) else price
     v3_target = v3.target_price if not pd.isna(v3.target_price) else price * 1.1
 
+    above_ma50 = bool(len(close) >= 50 and price > float(close.rolling(50).mean().iloc[-1]))
+    above_ma200 = bool(len(close) >= 200 and price > float(close.rolling(200).mean().iloc[-1]))
+
     return {
         "ticker": ticker,
-        "name": info.get("name", ticker),
+        "name": info.get("name", DEFAULT_STOCK_NAMES.get(ticker, ticker)),
         "price": round(price, 2),
         "high52": round(high52, 2),
         "last_bar": last_bar,
         "source": source,
         "pe": pe_str,
+        "board_lot": board_lot,
+        "days_to_earnings": days_to_earn,
+        "earnings_tag": earn_tag,
         "bottom_prob": bottom_prob,
         "v3_action": v3.action,
         "v3_score": v3.total_score,
+        "v3_emp_stat": lookup_empirical_v3_winrate(v3.total_score, v3_cal_map),
         "v3_confirm": v3.confirmation_score,
         "v3_bottom": v3.bottom_score,
         "v3_quality": v3.quality_score,
@@ -812,6 +951,8 @@ def decision_engine(ticker, df, info, benchmark_df, market_code="US", regime="bu
         "tspr_support": tspr_sup,
         "next_turn_date": next_turn_str,
         "drawdown": round(drawdown, 2),
+        "above_ma50": above_ma50,
+        "above_ma200": above_ma200,
         "ladder_html": generate_drawdown_ladder_html(high52, price),
         "ladder_text": generate_drawdown_ladder_text(high52, price),
     }
@@ -825,19 +966,25 @@ if time.time() - st.session_state.last_refresh >= AUTO_REFRESH_SEC:
     st.rerun()
 
 with st.sidebar:
-    st.markdown("## ⚙️ 系統控制 (V10.0)")
+    st.markdown("## ⚙️ 系統控制 (V11.0)")
     market = st.radio("市場選擇", ["🇺🇸 核心與美股", "🇭🇰 港股"], index=0)
     if quote_ctx:
         st.success("✅ 富途實時行情已連接")
     else:
-        st.info("ℹ️ 使用 Yahoo 批量安全報價")
+        st.info("ℹ️ 使用 Yahoo 批量安全報價 + 預計算快取")
     if st.button("🔄 立即刷新快取 (清除舊報價)", type="primary"):
         st.cache_data.clear()
-        if "latest_results" in st.session_state:
-            del st.session_state["latest_results"]
+        for _k in ("latest_results", "latest_results_market", "latest_walkforward_trades", "latest_v3_cal"):
+            st.session_state.pop(_k, None)
         st.rerun()
     st.markdown("---")
-    st.caption("V10.0 升級核心：\n1. 跨資產大跌風險雷達\n2. 未來90日宏觀/期結/江恩日曆\n3. V3 右側確認+ATR動態止損\n4. 動態總倉位+板塊集中度風控")
+    st.caption(
+        "V11.0 自我進化核心：\n"
+        "1. Rolling IC 因子權重自適應學習\n"
+        "2. RSP/SPX 內部寬度 + 10Y-3M 陡峭化\n"
+        "3. 港股每手股數對齊 + 財報前夕防雷\n"
+        "4. 預測覆盤帳本與扣費實盤回測"
+    )
     try:
         if os.path.exists("data/stocks.json"):
             with open("data/stocks.json", "r", encoding="utf-8") as _f:
@@ -859,9 +1006,9 @@ if benchmark_df is None:
 active_regime = risk_info["us_regime"] if market_code == "US" else risk_info["hk_regime"]
 
 hkt_now = datetime.now(timezone(timedelta(hours=8)))
-st.markdown("# 🎯 終極撈底與全景風控系統 V10.0")
+st.markdown("# 🎯 終極撈底與全景風控系統 V11.0")
 st.caption(
-    f"跨資產大跌預警 + V3右側確認引擎 + 智能倉位 + 多時空共振｜頁面生成：{hkt_now.strftime('%Y-%m-%d %H:%M:%S')} HKT"
+    f"Rolling IC 自我學習校準 + 跨資產寬度大跌預警 + V3右側確認 + 港美實盤倉位｜頁面生成：{hkt_now.strftime('%Y-%m-%d %H:%M:%S')} HKT"
 )
 
 tabs = st.tabs([
@@ -869,23 +1016,25 @@ tabs = st.tabs([
     "📊 關注名單總排行 (V3+階梯)",
     "🎯 撈底黃金雷達 (含智能倉位)",
     "📈 深度技術圖表 (多均線+ATR)",
+    "🧠 自我學習與實盤驗證",
 ])
 
 # ==================== Tab 1: 大市深度分析 & 大跌風險雷達 ====================
 with tabs[0]:
-    st.subheader("🚨 跨資產大跌風險儀表板 (Daily Crash Risk Radar)")
-    r_cols = st.columns(6)
-    r_cols[0].metric("美股大跌風險分", f"{risk_info['us_score']}/100", risk_info["us_badge"])
-    r_cols[1].metric("港股大跌風險分", f"{risk_info['hk_score']}/100", risk_info["hk_badge"])
-    r_cols[2].metric("10Y 美債孳息率", f"{risk_info['us10y']:.2f}%" if not np.isnan(risk_info["us10y"]) else "N/A", "紅線 ≥5.15%")
+    st.subheader("🚨 跨資產大跌風險儀表板 (Daily Crash Risk Radar — Rolling IC 自適應版)")
+    r_cols = st.columns(7)
+    r_cols[0].metric("美股大跌風險分", f"{risk_info['us_score']}/100", f"{risk_info['us_badge']} (學習{risk_info['us_learn_delta']:+.1f})")
+    r_cols[1].metric("港股大跌風險分", f"{risk_info['hk_score']}/100", f"{risk_info['hk_badge']} (學習{risk_info['hk_learn_delta']:+.1f})")
+    r_cols[2].metric("10Y 美債孳息率", f"{risk_info['us10y']:.2f}%" if not np.isnan(risk_info["us10y"]) else "N/A", f"曲線:{risk_info['yc_spread']:+.2f}%" if not np.isnan(risk_info["yc_spread"]) else "紅線 ≥5.15%")
     vix_ratio_str = (
         f"VIX3M比: {risk_info['vix']/risk_info['vix3m']:.2f}"
         if (not np.isnan(risk_info["vix"]) and not np.isnan(risk_info["vix3m"]) and risk_info["vix3m"] > 0)
         else "期限正常"
     )
     r_cols[3].metric("VIX 恐慌指數", f"{risk_info['vix']:.2f}" if not np.isnan(risk_info["vix"]) else "N/A", vix_ratio_str)
-    r_cols[4].metric("USD/JPY 匯率", f"{risk_info['usdjpy']:.2f}" if not np.isnan(risk_info["usdjpy"]) else "N/A", "干預線 160.0")
-    r_cols[5].metric("HYG/IEF 20D信用", f"{risk_info['credit_20d']:+.2f}%" if not np.isnan(risk_info["credit_20d"]) else "N/A", "紅線 ≤-2.0%")
+    r_cols[4].metric("RSP/SPX 內部寬度", f"{risk_info['breadth_20d']:+.2f}%" if not np.isnan(risk_info["breadth_20d"]) else "N/A", "紅線 ≤-2.0%")
+    r_cols[5].metric("USD/JPY 匯率", f"{risk_info['usdjpy']:.2f}" if not np.isnan(risk_info["usdjpy"]) else "N/A", "干預線 160.0")
+    r_cols[6].metric("HYG/IEF 20D信用", f"{risk_info['credit_20d']:+.2f}%" if not np.isnan(risk_info["credit_20d"]) else "N/A", "紅線 ≤-2.0%")
 
     # 1. 未來 20 日回調機率與深度預測
     us_fc, hk_fc = risk_info["us_forecast"], risk_info["hk_forecast"]
@@ -922,7 +1071,7 @@ with tabs[0]:
 
     # 2. 核心宏觀驅動因子與傳導影響拆解
     if risk_info["factor_rows"]:
-        with st.expander("🔍 核心宏觀驅動因子拆解：如何影響股市？ (點擊展開/收合)", expanded=True):
+        with st.expander("🔍 核心宏觀與內部寬度因子拆解：如何影響股市？ (含自我學習倍率)", expanded=True):
             st.dataframe(pd.DataFrame(risk_info["factor_rows"]), use_container_width=True, hide_index=True)
 
     # 3. 跨資產風險走勢 × 大盤指數 × 核心因子比較圖
@@ -936,10 +1085,13 @@ with tabs[0]:
             radar_win = st.selectbox("觀察時間範圍", ["近 3 個月", "近 6 個月", "近 1 年", "近 2 年"], index=2, key="radar_win")
         with ctl_c3:
             avail_factors = [
-                c for c in ["US10Y", "VIX", "VIX_RATIO", "VVIX", "CREDIT_20D", "USDJPY", "DXY", "SKEW", "VHSI", "HSI_RV20"]
+                c for c in [
+                    "US10Y", "YC_SPREAD", "VIX", "VIX_RATIO", "BREADTH_20D", "SOXX_REL20",
+                    "CREDIT_20D", "USDJPY", "DXY", "BTC_20D", "SKEW", "VVIX", "VHSI", "HSI_RV20",
+                ]
                 if c in hist_df and hist_df[c].notna().sum() > 10
             ]
-            default_factors = [c for c in ["VIX", "US10Y", "CREDIT_20D"] if c in avail_factors]
+            default_factors = [c for c in ["VIX", "US10Y", "BREADTH_20D", "CREDIT_20D"] if c in avail_factors][:3]
             sel_factors = st.multiselect("疊加比較核心宏觀因子 (Z-Score標準化)", avail_factors, default=default_factors, key="radar_factors")
 
         win_days_map = {"近 3 個月": 65, "近 6 個月": 130, "近 1 年": 252, "近 2 年": 520}
@@ -1086,10 +1238,57 @@ def get_ticker_sector(ticker: str) -> str:
     return "傳統藍籌/其他"
 
 
+def _calc_position_plan(row, market_code, max_risk_amount, max_pos_cap):
+    """計算實盤注碼：支援港股『整手股數 (Board Lot)』對齊，防止產生無法正價成交之碎股，並檢查 1 手最低門檻。"""
+    entry_ref = max(row["price"], row["trigger_price"]) if row["v3_action"] == "等待突破" else row["price"]
+    risk_per_share = entry_ref - row["stop_loss"]
+    lot_size = int(row.get("board_lot") or get_board_lot(row["ticker"])) if market_code == "HK" else 1
+
+    if risk_per_share <= 0 or entry_ref <= 0:
+        return {"valid": False, "entry_ref": entry_ref, "shares": 0, "lots": 0, "lot_size": lot_size, "cost": 0.0, "reason": "stop_invalid"}
+
+    raw_shares = int(max_risk_amount / risk_per_share)
+    cap_shares = int(max_pos_cap / entry_ref)
+    max_allowed_shares = min(raw_shares, cap_shares)
+
+    if market_code == "HK" and lot_size > 1:
+        lots = max_allowed_shares // lot_size
+        shares = lots * lot_size
+        one_lot_cost = lot_size * entry_ref
+        one_lot_risk = lot_size * risk_per_share
+        if lots < 1:
+            return {
+                "valid": False,
+                "entry_ref": entry_ref,
+                "shares": 0,
+                "lots": 0,
+                "lot_size": lot_size,
+                "cost": 0.0,
+                "one_lot_cost": one_lot_cost,
+                "one_lot_risk": one_lot_risk,
+                "reason": "lot_exceeds_cap",
+            }
+    else:
+        shares = max_allowed_shares
+        lots = shares
+        if shares < 1:
+            return {"valid": False, "entry_ref": entry_ref, "shares": 0, "lots": 0, "lot_size": 1, "cost": 0.0, "reason": "share_exceeds_cap"}
+
+    return {
+        "valid": True,
+        "entry_ref": entry_ref,
+        "shares": shares,
+        "lots": lots,
+        "lot_size": lot_size,
+        "cost": shares * entry_ref,
+        "reason": "ok",
+    }
+
+
 def run_watchlist_scan(tickers, active_pinned, benchmark_df, market_code, active_regime):
-    progress = st.progress(0, text="正在安全批量校準全市場報價...")
-    data_map = fetch_batch_ohlcv(tuple(tickers), period="1y")
-    progress.progress(45, text="下載基本面估值資料...")
+    progress = st.progress(0, text="正在批量下載 2 年日線以校準報價與 V3 實證勝率...")
+    data_map = fetch_batch_ohlcv(tuple(tickers), period="2y")
+    progress.progress(45, text="高速載入基本面估值與財報日防雷快取...")
 
     info_map = {}
     with ThreadPoolExecutor(max_workers=MAX_WORKERS_INFO) as executor:
@@ -1097,12 +1296,17 @@ def run_watchlist_scan(tickers, active_pinned, benchmark_df, market_code, active
             res_info = fut.result()
             info_map[res_info["ticker"]] = res_info
 
-    progress.progress(75, text="運算 V3 右側確認引擎與江恩共振模型...")
+    progress.progress(68, text="執行 Walk-Forward 歷史勝率自我校準...")
+    bundle_cal = load_fundamentals_bundle().get("v3_calibration", {}).get(market_code)
+    wf_trades_df, live_cal_map = evaluate_watchlist_walkforward(data_map, benchmark_df, step=5, horizon=20)
+    active_cal_map = live_cal_map if live_cal_map else bundle_cal
+
+    progress.progress(85, text="運算 V3 右側確認引擎與江恩共振模型...")
     results = []
     for tk in tickers:
         res = decision_engine(
             tk, data_map.get(tk), info_map.get(tk, {}),
-            benchmark_df, market_code=market_code, regime=active_regime,
+            benchmark_df, market_code=market_code, regime=active_regime, v3_cal_map=active_cal_map,
         )
         if res:
             res["sector"] = get_ticker_sector(tk)
@@ -1115,23 +1319,40 @@ def run_watchlist_scan(tickers, active_pinned, benchmark_df, market_code, active
         df_results = df_results.sort_values(["置頂", "v3_score", "bottom_prob"], ascending=[False, False, False])
         st.session_state["latest_results"] = df_results
         st.session_state["latest_results_market"] = market_code
+        st.session_state["latest_walkforward_trades"] = wf_trades_df
+        st.session_state["latest_v3_cal"] = active_cal_map
         return df_results
     return None
 
 
+has_valid_market_results = (
+    "latest_results" in st.session_state
+    and st.session_state.get("latest_results_market") == market_code
+)
+
 # ==================== Tab 2: 關注名單總排行 ====================
 with tabs[1]:
-    st.subheader("📊 關注名單：V3 右側確認評分 + 全景階梯總排行")
-    st.caption("結合防串線批量校準報價、V3 機構確認門檻（防止盲目接飛刀）與 V9 52週階梯。")
+    st.subheader("📊 關注名單：V3 右側確認評分 + 實證勝率 + 全景階梯總排行")
+    st.caption("已升級 2 年歷史校準、財報前夕防跳空攔截、關注名單內部市場寬度監測，並徹底隔離美港股切換狀態。")
 
     tickers = US_WATCHLIST if market_code == "US" else HK_WATCHLIST
     active_pinned = US_PINNED if market_code == "US" else HK_PINNED
 
-    if st.button("🚀 載入並分析全名單", type="primary", key="rank_btn"):
+    if st.button("🚀 載入並分析全名單 (含 Walk-Forward 勝率校準)", type="primary", key="rank_btn"):
         run_watchlist_scan(tickers, active_pinned, benchmark_df, market_code, active_regime)
+        st.rerun()
 
-    if "latest_results" in st.session_state:
+    if has_valid_market_results:
         df_results = st.session_state["latest_results"]
+        pct_ma50 = float(df_results["above_ma50"].mean() * 100.0) if "above_ma50" in df_results else 0.0
+        pct_ma200 = float(df_results["above_ma200"].mean() * 100.0) if "above_ma200" in df_results else 0.0
+        breadth_state = "🟢 內部結構健康" if pct_ma50 >= 55 else ("🟡 內部動能分化" if pct_ma50 >= 35 else "🔴 內部大面積破位(超賣或弱勢)")
+
+        st.info(
+            f"🧭 **關注名單內部寬度 ({market_code})**：站上 MA50 比例 **{pct_ma50:.1f}%** ｜ "
+            f"站上 MA200 比例 **{pct_ma200:.1f}%** ｜ 診斷：**{breadth_state}**"
+        )
+
         filter_mode = st.radio(
             "顯示篩選",
             ["全部名單", "僅看可小量試倉 / 等待突破 / 觀察", "僅看📌置頂名單"],
@@ -1139,23 +1360,24 @@ with tabs[1]:
         )
         view_df = df_results.copy()
         if filter_mode == "僅看可小量試倉 / 等待突破 / 觀察":
-            view_df = view_df[view_df["v3_action"].isin(["可小量試倉", "等待突破", "觀察"])]
+            view_df = view_df[view_df["v3_action"].isin(["可小量試倉", "等待突破", "觀察", "財報前觀望"])]
         elif filter_mode == "僅看📌置頂名單":
             view_df = view_df[view_df["置頂"] == "📌"]
 
         display_df = view_df[[
             "置頂", "ticker", "name", "price", "high52", "drawdown",
-            "v3_action", "v3_score", "bottom_prob", "trigger_price", "stop_loss", "target_price", "risk_reward",
-            "pe", "flow_detail", "tspr_status", "next_turn_date", "last_bar", "source",
+            "v3_action", "v3_score", "v3_emp_stat", "bottom_prob",
+            "trigger_price", "stop_loss", "target_price", "risk_reward",
+            "earnings_tag", "pe", "flow_detail", "tspr_status", "next_turn_date", "last_bar", "source",
         ]].rename(columns={
             "ticker": "代碼", "name": "名稱", "price": "現價", "high52": "52周高位", "drawdown": "回調%",
-            "v3_action": "V3建議", "v3_score": "V3總分", "bottom_prob": "V9見底%",
+            "v3_action": "V3建議", "v3_score": "V3總分", "v3_emp_stat": "歷史同分位實測", "bottom_prob": "V9見底%",
             "trigger_price": "觸發買入價", "stop_loss": "ATR止損", "target_price": "2R目標價", "risk_reward": "盈虧比",
-            "pe": "PE", "flow_detail": "資金流", "tspr_status": "TSPR 狀態",
+            "earnings_tag": "財報窗", "pe": "PE", "flow_detail": "資金流", "tspr_status": "TSPR 狀態",
             "next_turn_date": "下個轉勢日", "last_bar": "報價日期", "source": "來源",
         })
 
-        st.success(f"報價校準完成！（當前市場 Regime：{active_regime}｜共顯示 {len(display_df)} 隻）")
+        st.success(f"報價與歷史勝率校準完成！（當前市場 Regime：{active_regime}｜共顯示 {len(display_df)} 隻）")
         st.dataframe(display_df, use_container_width=True, hide_index=True)
 
         st.markdown("### 📌 置頂專屬名單：深度回調階梯與 V3 診斷")
@@ -1163,10 +1385,12 @@ with tabs[1]:
         for _, row in pinned_results.iterrows():
             prob_color = "#3fb950" if row["v3_score"] >= 60 else ("#d29922" if row["v3_score"] >= 45 else "#f85149")
             blocker_html = f"<br><span style='color:#f85149;'>⛔ 風控攔截：{row['v3_blockers']}</span>" if row["v3_blockers"] else ""
+            lot_info = f" ｜ 每手: <b>{row['board_lot']}股</b>" if market_code == "HK" else ""
+            earn_info = f" ｜ 財報: <b>{row['earnings_tag']}</b>" if row["earnings_tag"] != "—" else ""
             st.markdown(
                 f"<div class='decision-card'>"
                 f"⭐ <b style='font-size:18px; color:#58a6ff;'>{row['ticker']} {row['name']}</b> ｜ 現價: <b>{row['price']}</b> (52周高: {row['high52']} / {row['drawdown']}%) ｜ "
-                f"V3評級: <b style='color:{prob_color}; font-size:16px;'>{row['v3_action']} ({row['v3_score']}分)</b> ｜ V9參考: <b>{row['bottom_prob']}%</b> ｜ PE: <b>{row['pe']}</b> "
+                f"V3評級: <b style='color:{prob_color}; font-size:16px;'>{row['v3_action']} ({row['v3_score']}分｜{row['v3_emp_stat']})</b> ｜ V9參考: <b>{row['bottom_prob']}%</b> ｜ PE: <b>{row['pe']}</b>{lot_info}{earn_info} "
                 f"<span style='color:#8b949e; font-size:12px;'>[{row['source']} {row['last_bar']}]</span><br>"
                 f"<b>V3 結構分拆：</b> 底部({row['v3_bottom']}) + 確認({row['v3_confirm']}) + 質量({row['v3_quality']}) + 風控扣分({row['v3_risk_deduct']}) ｜ <b>依據：</b> {row['v3_reasons']}<br>"
                 f"<b>資金與動能：</b> {row['flow_detail']} ｜ {row['rs_mtf']} ｜ <b>TSPR：</b> {row['tspr_status']}（{row['tspr_support']}）<br>"
@@ -1176,18 +1400,22 @@ with tabs[1]:
                 f"</div>",
                 unsafe_allow_html=True,
             )
+    elif "latest_results" in st.session_state:
+        st.info(f"您已切換至 **{market}**，請點擊上方按鈕載入該市場名單。")
 
 # ==================== Tab 3: 撈底黃金雷達 (含智能倉位計算機) ====================
 with tabs[2]:
-    st.subheader("🎯 撈底黃金雷達 & ATR 智能倉位計算機")
-    st.caption("支援『V3 確認模式』（推薦：過濾無量陰跌飛刀）及『V9 傳統見底模式』，並內置單一倉位上限（≤25%）、總倉位動態上限與板塊集中度警示。")
+    st.subheader("🎯 撈底黃金雷達 & 港美實盤 ATR 智能倉位計算機")
+    st.caption("內置『港股整手股數 (Board Lot) 對齊』（杜絕碎股）、『財報前 5 日跳空避險』、單一倉位 ≤25%、動態總倉位上限與板塊集中度警示。")
 
     active_risk_score = risk_info["us_score"] if market_code == "US" else risk_info["hk_score"]
     total_cap_pct = 30 if active_risk_score >= 75 else (55 if active_risk_score >= 60 else (75 if active_risk_score >= 40 else 100))
+    ccy = "USD" if market_code == "US" else "HKD"
 
     c1, c2, c3 = st.columns(3)
     with c1:
-        acc_size = st.number_input("組合總資金 (如 100000 USD/HKD)", min_value=1000.0, value=100000.0, step=5000.0)
+        default_cap = 100000.0 if market_code == "US" else 500000.0
+        acc_size = st.number_input(f"組合總資金 ({ccy})", min_value=1000.0, value=default_cap, step=10000.0, key=f"cap_{market_code}")
     with c2:
         risk_limit = st.slider("單筆交易最大可承受虧損 (%)", 0.5, 3.0, 1.0, 0.1)
     with c3:
@@ -1196,15 +1424,15 @@ with tabs[2]:
     max_risk_amount = acc_size * (risk_limit / 100)
     max_pos_cap = acc_size * 0.25
     st.info(
-        f"🛡️ 嚴格風控：單筆最大止損虧損控制於 **{max_risk_amount:,.0f}** 內，單隻上限 25% (**{max_pos_cap:,.0f}**)；"
-        f"聯動大市風險分 (**{active_risk_score}/100**)，建議組合總倉位上限為 **{total_cap_pct}%** (**{acc_size * total_cap_pct / 100:,.0f}**)。"
+        f"🛡️ 嚴格風控：單筆最大止損虧損控制於 **{max_risk_amount:,.0f} {ccy}** 內，單隻上限 25% (**{max_pos_cap:,.0f} {ccy}**)；"
+        f"聯動大市風險分 (**{active_risk_score}/100**)，建議組合總倉位上限為 **{total_cap_pct}%** (**{acc_size * total_cap_pct / 100:,.0f} {ccy}**)。"
     )
 
     tickers_t3 = US_WATCHLIST if market_code == "US" else HK_WATCHLIST
     pinned_t3 = US_PINNED if market_code == "US" else HK_PINNED
 
-    if "latest_results" not in st.session_state:
-        st.warning("尚未載入名單數據，您可以直接在此一鍵掃描，或前往『Tab 2: 關注名單』查看完整排行。")
+    if not has_valid_market_results:
+        st.warning(f"尚未載入 **{market}** 名單數據，您可以直接在此一鍵掃描。")
         if st.button("🚀 立即掃描關注名單", type="primary", key="radar_scan_btn"):
             run_watchlist_scan(tickers_t3, pinned_t3, benchmark_df, market_code, active_regime)
             st.rerun()
@@ -1218,29 +1446,26 @@ with tabs[2]:
         if bottom_fish_df.empty:
             st.warning("目前沒有符合嚴格風控條件的撈底目標。在逆風/熊市環境下，空倉觀望亦是高勝率策略。")
         else:
-            # 預先計算總建議注碼與板塊集中度
             sector_costs = {}
             sector_counts = {}
             total_planned_cost = 0.0
+            plans = {}
             for _, row in bottom_fish_df.iterrows():
-                entry_ref = max(row["price"], row["trigger_price"]) if row["v3_action"] == "等待突破" else row["price"]
-                risk_per_share = entry_ref - row["stop_loss"]
-                if risk_per_share > 0 and entry_ref > 0:
-                    raw_shares = int(max_risk_amount / risk_per_share)
-                    cap_shares = int(max_pos_cap / entry_ref)
-                    cost = min(raw_shares, cap_shares) * entry_ref
+                plan = _calc_position_plan(row, market_code, max_risk_amount, max_pos_cap)
+                plans[row["ticker"]] = plan
+                if plan["valid"] and row["v3_action"] != "財報前觀望":
                     sec = row.get("sector") or get_ticker_sector(row["ticker"])
-                    sector_costs[sec] = sector_costs.get(sec, 0.0) + cost
+                    sector_costs[sec] = sector_costs.get(sec, 0.0) + plan["cost"]
                     sector_counts[sec] = sector_counts.get(sec, 0) + 1
-                    total_planned_cost += cost
+                    total_planned_cost += plan["cost"]
 
             total_planned_pct = (total_planned_cost / acc_size) * 100.0
-            st.success(f"雷達鎖定 {len(bottom_fish_df)} 隻符合條件的目標！若全數建倉合計動用資金 **{total_planned_cost:,.0f}**（佔總資金 **{total_planned_pct:.1f}%**）。")
+            st.success(f"雷達鎖定 {len(bottom_fish_df)} 隻符合條件的目標！可執行整手/整股建倉合計動用 **{total_planned_cost:,.0f} {ccy}**（佔總資金 **{total_planned_pct:.1f}%**）。")
 
             if total_planned_pct > total_cap_pct:
                 st.warning(
                     f"⚠️ **總倉位超限警示**：候選標的合計建議資金佔比 ({total_planned_pct:.1f}%) 超過當前大市風險等級允許上限 ({total_cap_pct}%)，"
-                    "請優先挑選 V3 評分最高者，或等比例縮減每筆注碼。"
+                    "請優先挑選 V3 評分與實證勝率最高者，或等比例縮減注碼。"
                 )
 
             concentrated = [
@@ -1252,28 +1477,41 @@ with tabs[2]:
                 st.warning(f"⚠️ **板塊集中度過高警示**：{' ｜ '.join(concentrated)} — 同板塊高相關性資產同時重倉會放大單邊回撤風險。")
 
             for _, row in bottom_fish_df.iterrows():
-                entry_ref = max(row["price"], row["trigger_price"]) if row["v3_action"] == "等待突破" else row["price"]
-                risk_per_share = entry_ref - row["stop_loss"]
+                plan = plans[row["ticker"]]
                 sec_name = row.get("sector") or get_ticker_sector(row["ticker"])
-                if risk_per_share > 0 and entry_ref > 0:
-                    raw_shares = int(max_risk_amount / risk_per_share)
-                    cap_shares = int(max_pos_cap / entry_ref)
-                    suggested_shares = min(raw_shares, cap_shares)
-                    cost = suggested_shares * entry_ref
-                    pos_pct = cost / acc_size * 100
+                earn_badge = f" ｜ <b style='color:#f85149;'>{row['earnings_tag']}</b>" if str(row.get("earnings_tag", "")).startswith("💣") else ""
+
+                if row["v3_action"] == "財報前觀望":
                     pos_html = (
-                        f"<div class='pos-box'>💰 <b>智能注碼計算</b>：參考入場價 <b>{entry_ref:.2f}</b> ｜ "
-                        f"建議買入 <b>{suggested_shares} 股</b> (動用資金: <b>{cost:,.0f}</b> / 佔比 {pos_pct:.1f}%) ｜ "
+                        f"<div class='pos-box' style='border-color:#d29922;'>💣 <b>財報前夕防跳空保護</b>：{row['earnings_tag']} 公佈業績，"
+                        f"跳空風險可能直接穿過 ATR 止損 ({row['stop_loss']})，建議待業績落地企穩後再入場。</div>"
+                    )
+                elif plan["valid"]:
+                    pos_pct = plan["cost"] / acc_size * 100
+                    qty_str = (
+                        f"<b>{plan['lots']} 手 ({plan['shares']:,} 股</b>，每手 {plan['lot_size']} 股)"
+                        if market_code == "HK"
+                        else f"<b>{plan['shares']:,} 股</b>"
+                    )
+                    pos_html = (
+                        f"<div class='pos-box'>💰 <b>實盤智能注碼</b>：參考入場價 <b>{plan['entry_ref']:.2f}</b> ｜ "
+                        f"建議買入 {qty_str} (動用資金: <b>{plan['cost']:,.0f} {ccy}</b> / 佔比 {pos_pct:.1f}%) ｜ "
                         f"ATR止損: <b>{row['stop_loss']}</b> ｜ 2R目標: <b>{row['target_price']}</b> (R:R {row['risk_reward']})</div>"
                     )
+                elif plan["reason"] == "lot_exceeds_cap":
+                    pos_html = (
+                        f"<div class='pos-box' style='border-color:#d29922;'>⚠️ <b>港股整手門檻超限</b>：每手 <b>{plan['lot_size']} 股</b> "
+                        f"(1手成本 <b>{plan['one_lot_cost']:,.0f} HKD</b>｜1手止損風險 <b>{plan['one_lot_risk']:,.0f} HKD</b>)，"
+                        f"超出單筆最大止損上限 ({max_risk_amount:,.0f} HKD) 或單股上限。切勿買入碎股，建議調高組合本金或觀望。</div>"
+                    )
                 else:
-                    pos_html = f"<div class='pos-box' style='border-color:#f85149;'>⚠️ 現價太接近或低於止損位 ({row['stop_loss']})，無法計算安全注碼，請等待企穩。</div>"
+                    pos_html = f"<div class='pos-box' style='border-color:#f85149;'>⚠️ 現價太接近或低於止損位 ({row['stop_loss']})，或單股股價超過上限，請等待企穩。</div>"
 
                 st.markdown(
                     f"<div class='good-card'>"
                     f"⭐ <b style='font-size:18px; color:#58a6ff;'>{row['ticker']} {row['name']}</b> "
                     f"<span style='color:#8b949e; font-size:12px;'>[{sec_name}]</span> ｜ 現價: <b>{row['price']}</b> ｜ "
-                    f"V3: <b style='color:#3fb950;'>{row['v3_action']} ({row['v3_score']}分)</b> ｜ V9參考: <b>{row['bottom_prob']}%</b> "
+                    f"V3: <b style='color:#3fb950;'>{row['v3_action']} ({row['v3_score']}分｜{row['v3_emp_stat']})</b> ｜ V9參考: <b>{row['bottom_prob']}%</b>{earn_badge} "
                     f"<span style='color:#8b949e; font-size:12px;'>[{row['source']} {row['last_bar']}]</span><br>"
                     f"<b>資金與動能：</b> {row['flow_detail']} ｜ {row['rs_mtf']}<br>"
                     f"<b>行動建議：</b> 配合轉勢日 <b>{row['next_turn_date']}</b>，企穩 <b>{row['tspr_status']}</b>（{row['tspr_support']}）執行分注。<br>"
@@ -1285,14 +1523,21 @@ with tabs[2]:
 
 # ==================== Tab 4: 深度技術圖表 ====================
 with tabs[3]:
-    st.subheader("📈 深度技術圖表｜多均線 × ATR 止損 × 時空交匯視覺化")
-    st.caption("圖表自動繪製 **MA20 / MA50 / MA200**、**TSPR 支持線**、**ATR 動態止損線**，並以 **垂直黃虛線** 標示未來江恩轉勢日。")
+    st.subheader("📈 深度技術圖表｜多均線 × V3 精確止損/突破/目標價 × 江恩轉勢窗")
+    st.caption("已修復快捷選單連動與止損線計算差異：圖表之 **觸發突破價 / ATR止損 / 2R目標** 與 Tab 2 & Tab 3 引擎 100% 同步。")
 
-    col_q1, col_q2 = st.columns([1, 4])
+    quick_options = ["0700.HK", "9988.HK", "3690.HK", "1810.HK", "0388.HK", "NVDA", "AAPL", "MSFT", "TSLA", "AVGO", "META", "NFLX", "^HSI", "^GSPC", "^NDX"]
+    if "chart_tk" not in st.session_state:
+        st.session_state["chart_tk"] = "0700.HK" if market_code == "HK" else "NVDA"
+
+    def _on_quick_select():
+        st.session_state["chart_tk"] = st.session_state["quick_tk_picker"]
+
+    col_q1, col_q2 = st.columns([1.3, 3.7])
     with col_q1:
-        default_tk = st.selectbox("快捷選擇", ["0700.HK", "9988.HK", "NVDA", "NFLX", "^HSI", "^GSPC"])
+        st.selectbox("快捷選擇 (即時連動)", quick_options, key="quick_tk_picker", on_change=_on_quick_select)
     with col_q2:
-        ticker = st.text_input("輸入股票或指數代碼以查看圖表", default_tk, key="chart_tk").upper().strip()
+        ticker = st.text_input("輸入股票或指數代碼以查看圖表", key="chart_tk").upper().strip()
 
     if ticker:
         chart_df = fetch_ohlcv(ticker, period="1y")
@@ -1302,12 +1547,11 @@ with tabs[3]:
             low = extract_col(chart_df, "low")
             tspr_res = calc_tspr_system(chart_df)
             turn_res = predict_gann_turn_dates(chart_df, 45)
+            v3_lvls = compute_v3_price_levels(chart_df)
 
             ma20 = close.rolling(20).mean()
             ma50 = close.rolling(50).mean()
             ma200 = close.rolling(200).mean()
-            atr14 = calc_atr_v3(chart_df)
-            atr_stop_val = float(low.iloc[-10:].min() - 0.30 * atr14.iloc[-1]) if not pd.isna(atr14.iloc[-1]) else np.nan
 
             fig = make_subplots(
                 rows=4, cols=1, shared_xaxes=True,
@@ -1330,13 +1574,22 @@ with tabs[3]:
                     annotation_text=f"TSPR支持 ({tspr_res['active_support']})", row=1, col=1,
                 )
 
-            if not np.isnan(atr_stop_val):
+            if not np.isnan(v3_lvls["trigger"]):
                 fig.add_hline(
-                    y=round(atr_stop_val, 2), line_dash="dot", line_color=C_RED,
-                    annotation_text=f"ATR止損 ({atr_stop_val:.2f})", annotation_position="bottom right", row=1, col=1,
+                    y=round(v3_lvls["trigger"], 2), line_dash="dash", line_color=C_BLUE,
+                    annotation_text=f"V3觸發價 ({v3_lvls['trigger']:.2f})", annotation_position="top left", row=1, col=1,
+                )
+            if not np.isnan(v3_lvls["stop"]):
+                fig.add_hline(
+                    y=round(v3_lvls["stop"], 2), line_dash="dot", line_color=C_RED,
+                    annotation_text=f"V3雙重ATR止損 ({v3_lvls['stop']:.2f})", annotation_position="bottom right", row=1, col=1,
+                )
+            if not np.isnan(v3_lvls["target"]):
+                fig.add_hline(
+                    y=round(v3_lvls["target"], 2), line_dash="dot", line_color=C_GREEN,
+                    annotation_text=f"2R目標價 ({v3_lvls['target']:.2f})", annotation_position="top right", row=1, col=1,
                 )
 
-            # 使用字串日期配合 add_shape + add_annotation，徹底避免 Plotly/Pandas Timestamp 報錯
             if turn_res.get("top_turns"):
                 for t in turn_res["top_turns"][:2]:
                     dt_str = t["預測轉勢日期"]
@@ -1376,3 +1629,102 @@ with tabs[3]:
             st.plotly_chart(fig, use_container_width=True)
         else:
             st.error("無法取得足夠的歷史 K 線資料以繪製圖表。")
+
+# ==================== Tab 5: 自我學習與實盤驗證中心 ====================
+with tabs[4]:
+    st.subheader("🧠 系統自我學習校準與實盤回測驗證中心 (Self-Learning & Calibration Hub)")
+    st.caption(
+        "本中心確保系統『從真實歷史與每日預測紀錄中自我進化』：所有權重調整均採用嚴格無前視誤差 (Out-of-Sample Walk-Forward) 計算，"
+        "所有個股回測均按『隔日開盤價／突破觸發價』逐日驗證止損與止盈先後順序，並扣除港股印花稅 (0.28%) 與美股滑價 (0.08%)。"
+    )
+
+    # 1. Rolling IC 因子權重自適應學習表
+    st.markdown("### 1️⃣ 跨資產風險因子：180日滾動 IC 自我學習權重報告")
+    if risk_info.get("learning_rows"):
+        st.dataframe(pd.DataFrame(risk_info["learning_rows"]), use_container_width=True, hide_index=True)
+
+    # 2. 大跌風險分數實證回撤校準表
+    st.markdown("---")
+    st.markdown("### 2️⃣ 大跌風險評分 vs 真實歷史 20 日回撤校準驗證 (Reliability Table)")
+    cal_c1, cal_c2 = st.columns(2)
+    with cal_c1:
+        st.markdown("#### 🇺🇸 美股 (SPX) 歷史風險分區實證表現")
+        if risk_info.get("us_cal_df") is not None and not risk_info["us_cal_df"].empty:
+            st.dataframe(risk_info["us_cal_df"], use_container_width=True, hide_index=True)
+    with cal_c2:
+        st.markdown("#### 🇭🇰 港股 (HSI) 歷史風險分區實證表現")
+        if risk_info.get("hk_cal_df") is not None and not risk_info["hk_cal_df"].empty:
+            st.dataframe(risk_info["hk_cal_df"], use_container_width=True, hide_index=True)
+
+    # 3. V3 選股引擎 Walk-Forward 扣費實盤驗證
+    st.markdown("---")
+    st.markdown(f"### 3️⃣ V3 右側確認選股引擎：{market} 扣費後實盤 Walk-Forward 成績單")
+    wf_cal = st.session_state.get("latest_v3_cal") if has_valid_market_results else load_fundamentals_bundle().get("v3_calibration", {}).get(market_code)
+
+    if st.button(f"🔬 立即對 {market} 全名單執行逐日擬真 Walk-Forward 回測", key="run_wf_btn"):
+        tks_wf = US_WATCHLIST if market_code == "US" else HK_WATCHLIST
+        pins_wf = US_PINNED if market_code == "US" else HK_PINNED
+        run_watchlist_scan(tks_wf, pins_wf, benchmark_df, market_code, active_regime)
+        st.rerun()
+
+    if wf_cal:
+        cal_rows_ui = []
+        for k in ("50_59", "60_69", "70_plus"):
+            b = wf_cal.get(k)
+            if b:
+                cal_rows_ui.append({
+                    "V3 分數區間": b["label"],
+                    "實測成交筆數": b["n"],
+                    "扣費後淨勝率": f"{b['win_rate']:.1f}%" if b.get("win_rate") is not None else "—",
+                    "平均淨報酬": f"{b['avg_ret']:+.2f}%" if b.get("avg_ret") is not None else "—",
+                    "平均期望值 (R)": f"{b['avg_r']:+.2f}R" if b.get("avg_r") is not None else "—",
+                    "觸及2R止盈率": f"{b['target_rate']:.1f}%" if b.get("target_rate") is not None else "—",
+                    "觸及ATR止損率": f"{b['stop_rate']:.1f}%" if b.get("stop_rate") is not None else "—",
+                })
+        if cal_rows_ui:
+            st.dataframe(pd.DataFrame(cal_rows_ui), use_container_width=True, hide_index=True)
+
+    wf_trades = st.session_state.get("latest_walkforward_trades") if has_valid_market_results else None
+    if wf_trades is not None and not wf_trades.empty:
+        wf_sorted = wf_trades.sort_values("date").copy()
+        wf_sorted["cum_r"] = wf_sorted["realized_r"].cumsum()
+        fig_eq = go.Figure()
+        fig_eq.add_trace(go.Scatter(
+            x=wf_sorted["date"], y=wf_sorted["cum_r"],
+            mode="lines", line=dict(color=C_GREEN, width=2.2),
+            fill="tozeroy", fillcolor="rgba(63,185,80,0.12)", name="累積期望收益 (R)",
+        ))
+        fig_eq.update_layout(
+            title=f"{market} V3 信號 Walk-Forward 累積 R 倍數曲線 (已扣雙邊滑價與港股印花稅，共 {len(wf_sorted)} 筆)",
+            height=320, paper_bgcolor=C_BG, plot_bgcolor=C_BG, font=dict(color="#e6edf3"),
+            margin=dict(l=10, r=10, t=40, b=10),
+        )
+        st.plotly_chart(fig_eq, use_container_width=True)
+        with st.expander("📜 檢視最近 30 筆 Walk-Forward 擬真交易明細"):
+            st.dataframe(wf_sorted.tail(30).sort_values("date", ascending=False), use_container_width=True, hide_index=True)
+
+    # 4. 每日預測覆盤帳本 (prediction_log.jsonl)
+    st.markdown("---")
+    st.markdown("### 4️⃣ 持續學習預測覆盤帳本 (`data/prediction_log.jsonl`)")
+    ledger_rows = load_prediction_ledger()
+    if ledger_rows:
+        led_df = pd.DataFrame(ledger_rows).sort_values("date", ascending=False)
+        show_cols = [
+            c for c in [
+                "date", "source", "us_score", "us_prob_5", "us_pred_median_dd", "actual_spx_20d_dd",
+                "hk_score", "hk_prob_5", "hk_pred_median_dd", "actual_hsi_20d_dd",
+            ]
+            if c in led_df.columns
+        ]
+        st.dataframe(
+            led_df[show_cols].rename(columns={
+                "date": "預測日期", "source": "記錄來源",
+                "us_score": "美股風險分", "us_prob_5": "預測美跌≥5%機率%", "us_pred_median_dd": "預估SPX中位回撤%", "actual_spx_20d_dd": "實際SPX 20D最大回撤%",
+                "hk_score": "港股風險分", "hk_prob_5": "預測港跌≥5%機率%", "hk_pred_median_dd": "預估HSI中位回撤%", "actual_hsi_20d_dd": "實際HSI 20D最大回撤%",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.info("預測覆盤帳本將於 GitHub Actions 下次執行 `update_data.py` 時自動生成與回填。")
+
