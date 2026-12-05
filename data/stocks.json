@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-05T02:45:37.799740+00:00",
+  "updated": "2026-12-05T09:58:34.379573+00:00",
   "data": {
     "9988.HK": {
       "close": 83.75,
@@ -281,22 +281,22 @@
       "from_high_pct": -41.3
     },
     "3033.HK": {
-      "close": 3.446,
-      "chg1d": -0.58,
+      "close": 3.378,
+      "chg1d": -1.97,
       "hi52": 5.88,
       "lo52": 3.3,
-      "rsi": 37.8,
-      "vol_ratio": 0.88,
-      "from_high_pct": -41.4
+      "rsi": 35.0,
+      "vol_ratio": 0.87,
+      "from_high_pct": -42.6
     },
     "2800.HK": {
-      "close": 22.7,
-      "chg1d": -0.61,
+      "close": 22.42,
+      "chg1d": -1.23,
       "hi52": 27.435,
       "lo52": 22.04,
-      "rsi": 40.3,
-      "vol_ratio": 0.67,
-      "from_high_pct": -17.3
+      "rsi": 36.8,
+      "vol_ratio": 1.1,
+      "from_high_pct": -18.3
     },
     "NFLX": {
       "close": 57.98,
