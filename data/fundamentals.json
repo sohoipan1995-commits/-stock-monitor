@@ -1,6 +1,14 @@
 {
-  "updated": "2027-01-01T04:42:31.479154+00:00",
+  "updated": "2027-01-01T14:12:32.816833+00:00",
   "fundamentals": {
+    "1810.HK": {
+      "ticker": "1810.HK",
+      "name": "小米集團-W",
+      "pe": 17.6,
+      "board_lot": 200,
+      "earnings_date": "2027-03-23",
+      "days_to_earnings": 81
+    },
     "0124.HK": {
       "ticker": "0124.HK",
       "name": "粵海置地",
@@ -8,46 +16,6 @@
       "board_lot": 2000,
       "earnings_date": null,
       "days_to_earnings": null
-    },
-    "3690.HK": {
-      "ticker": "3690.HK",
-      "name": "美團-W",
-      "pe": 17.4,
-      "board_lot": 100,
-      "earnings_date": "2027-03-25",
-      "days_to_earnings": 83
-    },
-    "0388.HK": {
-      "ticker": "0388.HK",
-      "name": "香港交易所",
-      "pe": 23.1,
-      "board_lot": 100,
-      "earnings_date": "2027-02-24",
-      "days_to_earnings": 54
-    },
-    "9988.HK": {
-      "ticker": "9988.HK",
-      "name": "阿里巴巴-W",
-      "pe": 12.4,
-      "board_lot": 100,
-      "earnings_date": "2027-02-17",
-      "days_to_earnings": 47
-    },
-    "0005.HK": {
-      "ticker": "0005.HK",
-      "name": "匯豐控股",
-      "pe": 10.3,
-      "board_lot": 400,
-      "earnings_date": "2027-02-23",
-      "days_to_earnings": 53
-    },
-    "1810.HK": {
-      "ticker": "1810.HK",
-      "name": "小米集團-W",
-      "pe": 17.8,
-      "board_lot": 200,
-      "earnings_date": "2027-03-23",
-      "days_to_earnings": 81
     },
     "0700.HK": {
       "ticker": "0700.HK",
@@ -57,6 +25,30 @@
       "earnings_date": "2027-03-17",
       "days_to_earnings": 75
     },
+    "3690.HK": {
+      "ticker": "3690.HK",
+      "name": "美團-W",
+      "pe": 17.4,
+      "board_lot": 100,
+      "earnings_date": "2027-03-25",
+      "days_to_earnings": 83
+    },
+    "0005.HK": {
+      "ticker": "0005.HK",
+      "name": "匯豐控股",
+      "pe": 10.2,
+      "board_lot": 400,
+      "earnings_date": "2027-02-23",
+      "days_to_earnings": 53
+    },
+    "0388.HK": {
+      "ticker": "0388.HK",
+      "name": "香港交易所",
+      "pe": 23.1,
+      "board_lot": 100,
+      "earnings_date": "2027-02-24",
+      "days_to_earnings": 54
+    },
     "0939.HK": {
       "ticker": "0939.HK",
       "name": "建設銀行",
@@ -64,6 +56,14 @@
       "board_lot": 1000,
       "earnings_date": "2027-03-29",
       "days_to_earnings": 87
+    },
+    "9988.HK": {
+      "ticker": "9988.HK",
+      "name": "阿里巴巴-W",
+      "pe": 12.4,
+      "board_lot": 100,
+      "earnings_date": "2027-02-17",
+      "days_to_earnings": 47
     },
     "1398.HK": {
       "ticker": "1398.HK",
@@ -73,29 +73,13 @@
       "earnings_date": "2027-03-16",
       "days_to_earnings": 74
     },
-    "3988.HK": {
-      "ticker": "3988.HK",
-      "name": "中國銀行",
-      "pe": 7.4,
-      "board_lot": 1000,
-      "earnings_date": "2027-03-30",
-      "days_to_earnings": 88
-    },
-    "0016.HK": {
-      "ticker": "0016.HK",
-      "name": "新鴻基地產",
-      "pe": 14.3,
+    "0066.HK": {
+      "ticker": "0066.HK",
+      "name": "港鐵公司",
+      "pe": 8.6,
       "board_lot": 500,
-      "earnings_date": "2027-03-04",
-      "days_to_earnings": 62
-    },
-    "0002.HK": {
-      "ticker": "0002.HK",
-      "name": "中電控股",
-      "pe": 18.2,
-      "board_lot": 500,
-      "earnings_date": "2027-02-25",
-      "days_to_earnings": 55
+      "earnings_date": "2027-03-11",
+      "days_to_earnings": 69
     },
     "0003.HK": {
       "ticker": "0003.HK",
@@ -105,21 +89,13 @@
       "earnings_date": "2027-03-19",
       "days_to_earnings": 77
     },
-    "0066.HK": {
-      "ticker": "0066.HK",
-      "name": "港鐵公司",
-      "pe": 8.6,
+    "0002.HK": {
+      "ticker": "0002.HK",
+      "name": "中電控股",
+      "pe": 18.2,
       "board_lot": 500,
-      "earnings_date": "2027-03-11",
-      "days_to_earnings": 69
-    },
-    "2318.HK": {
-      "ticker": "2318.HK",
-      "name": "中國平安",
-      "pe": 9.3,
-      "board_lot": 500,
-      "earnings_date": "2027-03-25",
-      "days_to_earnings": 83
+      "earnings_date": "2027-02-25",
+      "days_to_earnings": 55
     },
     "0883.HK": {
       "ticker": "0883.HK",
@@ -129,6 +105,38 @@
       "earnings_date": "2027-03-25",
       "days_to_earnings": 83
     },
+    "0016.HK": {
+      "ticker": "0016.HK",
+      "name": "新鴻基地產",
+      "pe": 14.3,
+      "board_lot": 500,
+      "earnings_date": "2027-03-04",
+      "days_to_earnings": 62
+    },
+    "3988.HK": {
+      "ticker": "3988.HK",
+      "name": "中國銀行",
+      "pe": 7.3,
+      "board_lot": 1000,
+      "earnings_date": "2027-03-30",
+      "days_to_earnings": 88
+    },
+    "2318.HK": {
+      "ticker": "2318.HK",
+      "name": "中國平安",
+      "pe": 9.3,
+      "board_lot": 500,
+      "earnings_date": "2027-03-25",
+      "days_to_earnings": 83
+    },
+    "1299.HK": {
+      "ticker": "1299.HK",
+      "name": "友邦保險",
+      "pe": 12.4,
+      "board_lot": 200,
+      "earnings_date": "2027-03-18",
+      "days_to_earnings": 76
+    },
     "0027.HK": {
       "ticker": "0027.HK",
       "name": "銀河娛樂",
@@ -136,14 +144,6 @@
       "board_lot": 1000,
       "earnings_date": "2027-02-25",
       "days_to_earnings": 55
-    },
-    "0175.HK": {
-      "ticker": "0175.HK",
-      "name": "吉利汽車",
-      "pe": 8.3,
-      "board_lot": 1000,
-      "earnings_date": "2027-03-18",
-      "days_to_earnings": 76
     },
     "0001.HK": {
       "ticker": "0001.HK",
@@ -153,11 +153,11 @@
       "earnings_date": "2027-03-18",
       "days_to_earnings": 76
     },
-    "1299.HK": {
-      "ticker": "1299.HK",
-      "name": "友邦保險",
-      "pe": 12.4,
-      "board_lot": 200,
+    "0175.HK": {
+      "ticker": "0175.HK",
+      "name": "吉利汽車",
+      "pe": 8.5,
+      "board_lot": 1000,
       "earnings_date": "2027-03-18",
       "days_to_earnings": 76
     },
@@ -169,14 +169,6 @@
       "earnings_date": "2027-03-24",
       "days_to_earnings": 82
     },
-    "0688.HK": {
-      "ticker": "0688.HK",
-      "name": "中國海外發展",
-      "pe": 9.9,
-      "board_lot": 500,
-      "earnings_date": "2027-03-31",
-      "days_to_earnings": 89
-    },
     "9618.HK": {
       "ticker": "9618.HK",
       "name": "京東集團-SW",
@@ -184,6 +176,14 @@
       "board_lot": 50,
       "earnings_date": "2027-03-04",
       "days_to_earnings": 62
+    },
+    "0688.HK": {
+      "ticker": "0688.HK",
+      "name": "中國海外發展",
+      "pe": 9.9,
+      "board_lot": 500,
+      "earnings_date": "2027-03-31",
+      "days_to_earnings": 89
     },
     "0011.HK": {
       "ticker": "0011.HK",
@@ -193,21 +193,13 @@
       "earnings_date": null,
       "days_to_earnings": null
     },
-    "0981.HK": {
-      "ticker": "0981.HK",
-      "name": "中芯國際",
-      "pe": 41.8,
-      "board_lot": 500,
-      "earnings_date": "2027-02-11",
-      "days_to_earnings": 41
-    },
-    "9999.HK": {
-      "ticker": "9999.HK",
-      "name": "網易-S",
-      "pe": 15.5,
+    "2382.HK": {
+      "ticker": "2382.HK",
+      "name": "舜宇光學",
+      "pe": 14.0,
       "board_lot": 100,
-      "earnings_date": null,
-      "days_to_earnings": null
+      "earnings_date": "2027-04-01",
+      "days_to_earnings": 90
     },
     "0291.HK": {
       "ticker": "0291.HK",
@@ -217,13 +209,13 @@
       "earnings_date": "2027-03-23",
       "days_to_earnings": 81
     },
-    "2382.HK": {
-      "ticker": "2382.HK",
-      "name": "舜宇光學",
-      "pe": 14.0,
+    "9999.HK": {
+      "ticker": "9999.HK",
+      "name": "網易-S",
+      "pe": 15.3,
       "board_lot": 100,
-      "earnings_date": "2027-04-01",
-      "days_to_earnings": 90
+      "earnings_date": null,
+      "days_to_earnings": null
     },
     "1211.HK": {
       "ticker": "1211.HK",
@@ -233,21 +225,29 @@
       "earnings_date": "2027-04-01",
       "days_to_earnings": 90
     },
-    "0267.HK": {
-      "ticker": "0267.HK",
-      "name": "中信股份",
-      "pe": 5.8,
-      "board_lot": 1000,
-      "earnings_date": "2027-03-25",
-      "days_to_earnings": 83
+    "0981.HK": {
+      "ticker": "0981.HK",
+      "name": "中芯國際",
+      "pe": 41.8,
+      "board_lot": 500,
+      "earnings_date": "2027-02-11",
+      "days_to_earnings": 41
     },
     "2688.HK": {
       "ticker": "2688.HK",
       "name": "新奧能源",
-      "pe": 8.6,
+      "pe": 8.7,
       "board_lot": 100,
       "earnings_date": "2027-03-24",
       "days_to_earnings": 82
+    },
+    "0267.HK": {
+      "ticker": "0267.HK",
+      "name": "中信股份",
+      "pe": 5.9,
+      "board_lot": 1000,
+      "earnings_date": "2027-03-25",
+      "days_to_earnings": 83
     },
     "0762.HK": {
       "ticker": "0762.HK",
@@ -257,13 +257,13 @@
       "earnings_date": "2027-03-18",
       "days_to_earnings": 76
     },
-    "NFLX": {
-      "ticker": "NFLX",
-      "name": "Netflix",
-      "pe": 18.0,
+    "GOOGL": {
+      "ticker": "GOOGL",
+      "name": "Alphabet",
+      "pe": 14.7,
       "board_lot": 1,
-      "earnings_date": "2027-01-21",
-      "days_to_earnings": 20
+      "earnings_date": "2027-02-03",
+      "days_to_earnings": 33
     },
     "NVDA": {
       "ticker": "NVDA",
@@ -273,21 +273,13 @@
       "earnings_date": "2027-02-24",
       "days_to_earnings": 54
     },
-    "3033.HK": {
-      "ticker": "3033.HK",
-      "name": "南方恒生科技",
-      "pe": 14.7,
-      "board_lot": 200,
-      "earnings_date": null,
-      "days_to_earnings": null
-    },
-    "2800.HK": {
-      "ticker": "2800.HK",
-      "name": "盈富基金",
-      "pe": null,
-      "board_lot": 500,
-      "earnings_date": null,
-      "days_to_earnings": null
+    "NFLX": {
+      "ticker": "NFLX",
+      "name": "Netflix",
+      "pe": 18.0,
+      "board_lot": 1,
+      "earnings_date": "2027-01-21",
+      "days_to_earnings": 20
     },
     "MSFT": {
       "ticker": "MSFT",
@@ -297,13 +289,13 @@
       "earnings_date": "2027-01-27",
       "days_to_earnings": 26
     },
-    "GOOGL": {
-      "ticker": "GOOGL",
-      "name": "Alphabet",
-      "pe": 14.7,
-      "board_lot": 1,
-      "earnings_date": "2027-02-03",
-      "days_to_earnings": 33
+    "2800.HK": {
+      "ticker": "2800.HK",
+      "name": "盈富基金",
+      "pe": null,
+      "board_lot": 500,
+      "earnings_date": null,
+      "days_to_earnings": null
     },
     "META": {
       "ticker": "META",
@@ -313,21 +305,21 @@
       "earnings_date": "2027-01-27",
       "days_to_earnings": 26
     },
+    "3033.HK": {
+      "ticker": "3033.HK",
+      "name": "南方恒生科技",
+      "pe": 14.7,
+      "board_lot": 200,
+      "earnings_date": null,
+      "days_to_earnings": null
+    },
     "MU": {
       "ticker": "MU",
       "name": "Micron",
-      "pe": 6.3,
+      "pe": 6.1,
       "board_lot": 1,
       "earnings_date": "2027-03-24",
       "days_to_earnings": 82
-    },
-    "TSM": {
-      "ticker": "TSM",
-      "name": "TSMC",
-      "pe": 22.0,
-      "board_lot": 1,
-      "earnings_date": "2027-01-14",
-      "days_to_earnings": 13
     },
     "AVGO": {
       "ticker": "AVGO",
@@ -340,26 +332,26 @@
     "SPCX": {
       "ticker": "SPCX",
       "name": "SPAC ETF",
-      "pe": 662.3,
+      "pe": 634.8,
       "board_lot": 1,
       "earnings_date": "2027-02-09",
       "days_to_earnings": 39
     },
+    "TSM": {
+      "ticker": "TSM",
+      "name": "TSMC",
+      "pe": 22.0,
+      "board_lot": 1,
+      "earnings_date": "2027-01-14",
+      "days_to_earnings": 13
+    },
     "TSLA": {
       "ticker": "TSLA",
       "name": "Tesla",
-      "pe": 428.6,
+      "pe": 433.3,
       "board_lot": 1,
       "earnings_date": "2027-01-27",
       "days_to_earnings": 26
-    },
-    "AAPL": {
-      "ticker": "AAPL",
-      "name": "Apple",
-      "pe": 37.6,
-      "board_lot": 1,
-      "earnings_date": "2027-01-28",
-      "days_to_earnings": 27
     },
     "AMD": {
       "ticker": "AMD",
@@ -369,14 +361,6 @@
       "earnings_date": "2027-02-02",
       "days_to_earnings": 32
     },
-    "ORCL": {
-      "ticker": "ORCL",
-      "name": "Oracle",
-      "pe": 18.9,
-      "board_lot": 1,
-      "earnings_date": "2027-03-11",
-      "days_to_earnings": 69
-    },
     "AMZN": {
       "ticker": "AMZN",
       "name": "Amazon",
@@ -385,10 +369,26 @@
       "earnings_date": "2027-02-04",
       "days_to_earnings": 34
     },
+    "AAPL": {
+      "ticker": "AAPL",
+      "name": "Apple",
+      "pe": 37.6,
+      "board_lot": 1,
+      "earnings_date": "2027-01-28",
+      "days_to_earnings": 27
+    },
+    "ORCL": {
+      "ticker": "ORCL",
+      "name": "Oracle",
+      "pe": 18.9,
+      "board_lot": 1,
+      "earnings_date": "2027-03-11",
+      "days_to_earnings": 69
+    },
     "PLTR": {
       "ticker": "PLTR",
       "name": "Palantir",
-      "pe": 145.2,
+      "pe": 138.5,
       "board_lot": 1,
       "earnings_date": "2027-02-01",
       "days_to_earnings": 31
@@ -425,6 +425,14 @@
       "earnings_date": "2027-01-28",
       "days_to_earnings": 27
     },
+    "AMAT": {
+      "ticker": "AMAT",
+      "name": "Applied Materials",
+      "pe": 22.7,
+      "board_lot": 1,
+      "earnings_date": "2027-02-11",
+      "days_to_earnings": 41
+    },
     "QCOM": {
       "ticker": "QCOM",
       "name": "Qualcomm",
@@ -441,14 +449,6 @@
       "earnings_date": "2027-01-27",
       "days_to_earnings": 26
     },
-    "AMAT": {
-      "ticker": "AMAT",
-      "name": "Applied Materials",
-      "pe": 23.2,
-      "board_lot": 1,
-      "earnings_date": "2027-02-11",
-      "days_to_earnings": 41
-    },
     "JPM": {
       "ticker": "JPM",
       "name": "JPMorgan",
@@ -456,6 +456,14 @@
       "board_lot": 1,
       "earnings_date": "2027-01-14",
       "days_to_earnings": 13
+    },
+    "GS": {
+      "ticker": "GS",
+      "name": "Goldman Sachs",
+      "pe": 11.5,
+      "board_lot": 1,
+      "earnings_date": "2027-01-19",
+      "days_to_earnings": 18
     },
     "BAC": {
       "ticker": "BAC",
@@ -481,26 +489,10 @@
       "earnings_date": "2027-03-01",
       "days_to_earnings": 59
     },
-    "GS": {
-      "ticker": "GS",
-      "name": "Goldman Sachs",
-      "pe": 11.5,
-      "board_lot": 1,
-      "earnings_date": "2027-01-19",
-      "days_to_earnings": 18
-    },
-    "HD": {
-      "ticker": "HD",
-      "name": "Home Depot",
-      "pe": 22.5,
-      "board_lot": 1,
-      "earnings_date": "2027-02-23",
-      "days_to_earnings": 53
-    },
     "COST": {
       "ticker": "COST",
       "name": "Costco",
-      "pe": 48.0,
+      "pe": 47.0,
       "board_lot": 1,
       "earnings_date": "2027-03-04",
       "days_to_earnings": 62
@@ -513,13 +505,21 @@
       "earnings_date": "2027-02-18",
       "days_to_earnings": 48
     },
-    "JNJ": {
-      "ticker": "JNJ",
-      "name": "Johnson & Johnson",
-      "pe": 39.0,
+    "HD": {
+      "ticker": "HD",
+      "name": "Home Depot",
+      "pe": 22.2,
       "board_lot": 1,
-      "earnings_date": "2027-01-26",
-      "days_to_earnings": 25
+      "earnings_date": "2027-02-23",
+      "days_to_earnings": 53
+    },
+    "PFE": {
+      "ticker": "PFE",
+      "name": "Pfizer",
+      "pe": 37.7,
+      "board_lot": 1,
+      "earnings_date": "2027-02-02",
+      "days_to_earnings": 32
     },
     "XOM": {
       "ticker": "XOM",
@@ -529,18 +529,18 @@
       "earnings_date": "2027-01-29",
       "days_to_earnings": 28
     },
-    "PFE": {
-      "ticker": "PFE",
-      "name": "Pfizer",
-      "pe": 38.3,
+    "JNJ": {
+      "ticker": "JNJ",
+      "name": "Johnson & Johnson",
+      "pe": 39.0,
       "board_lot": 1,
-      "earnings_date": "2027-02-02",
-      "days_to_earnings": 32
+      "earnings_date": "2027-01-26",
+      "days_to_earnings": 25
     },
     "NEE": {
       "ticker": "NEE",
       "name": "NextEra Energy",
-      "pe": 14.8,
+      "pe": 14.7,
       "board_lot": 1,
       "earnings_date": "2027-01-27",
       "days_to_earnings": 26
@@ -548,7 +548,7 @@
     "UBER": {
       "ticker": "UBER",
       "name": "Uber",
-      "pe": 34.3,
+      "pe": 35.2,
       "board_lot": 1,
       "earnings_date": "2027-02-03",
       "days_to_earnings": 33
@@ -561,6 +561,14 @@
       "earnings_date": "2027-02-02",
       "days_to_earnings": 32
     },
+    "LITE": {
+      "ticker": "LITE",
+      "name": "Lumentum",
+      "pe": 15.1,
+      "board_lot": 1,
+      "earnings_date": "2027-02-02",
+      "days_to_earnings": 32
+    },
     "CRM": {
       "ticker": "CRM",
       "name": "Salesforce",
@@ -569,13 +577,13 @@
       "earnings_date": "2027-02-24",
       "days_to_earnings": 54
     },
-    "LITE": {
-      "ticker": "LITE",
-      "name": "Lumentum",
-      "pe": 15.1,
+    "MSTR": {
+      "ticker": "MSTR",
+      "name": "Strategy",
+      "pe": 3.7,
       "board_lot": 1,
-      "earnings_date": "2027-02-02",
-      "days_to_earnings": 32
+      "earnings_date": "2027-02-04",
+      "days_to_earnings": 34
     },
     "LLY": {
       "ticker": "LLY",
@@ -592,14 +600,6 @@
       "board_lot": 1,
       "earnings_date": "2027-02-02",
       "days_to_earnings": 32
-    },
-    "MSTR": {
-      "ticker": "MSTR",
-      "name": "Strategy",
-      "pe": 3.7,
-      "board_lot": 1,
-      "earnings_date": "2027-02-04",
-      "days_to_earnings": 34
     }
   },
   "v3_calibration": {
